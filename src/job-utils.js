@@ -73,6 +73,10 @@ export function isPostedWithinLast24Hours(postedAt, now = Date.now()) {
     return timestamp <= now && timestamp >= now - 24 * 60 * 60 * 1000;
 }
 
+export function getGreenhousePostedAt(sourceJob) {
+    return sourceJob.first_published ?? sourceJob.first_published_at ?? sourceJob.created_at ?? null;
+}
+
 export function isTamilNaduLocation(location = '') {
     return /\b(tamil\s+nadu|chennai|madurai|coimbatore|tiruchirappalli|trichy|tirunelveli|tiruppur|salem|hosur|erode|vellore|thanjavur|thoothukudi|tuticorin|dindigul|karur|namakkal|cuddalore|nagercoil|kanchipuram|tn)\b/i.test(
         String(location),

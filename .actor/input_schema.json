@@ -43,9 +43,28 @@
         "greenhouseBoards": {
             "title": "Greenhouse company boards",
             "type": "array",
-            "description": "Add company board tokens as JSON. Example: [{\"token\":\"company-token\",\"company\":\"Company Name\"}]",
+            "description": "Greenhouse company boards to collect jobs from. Figma and Anthropic are configured by default. Add board tokens as JSON.",
             "editor": "json",
-            "prefill": []
+            "default": [
+                {
+                    "token": "figma",
+                    "company": "Figma"
+                },
+                {
+                    "token": "anthropic",
+                    "company": "Anthropic"
+                }
+            ],
+            "prefill": [
+                {
+                    "token": "figma",
+                    "company": "Figma"
+                },
+                {
+                    "token": "anthropic",
+                    "company": "Anthropic"
+                }
+            ]
         },
         "smartRecruitersCompanies": {
             "title": "SmartRecruiters companies",

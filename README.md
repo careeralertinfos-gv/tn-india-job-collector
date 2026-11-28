@@ -1,6 +1,6 @@
 ## What does TN India Job Collector do?
 
-**TN India Job Collector** collects recent job listings from employer career feeds on Greenhouse and SmartRecruiters, plus LinkedIn and Naukri when enabled. It keeps records with a reliable posting timestamp from the previous 24 hours, removes likely duplicates, and places Tamil Nadu roles first. Run it on the [Apify platform](https://apify.com/) to access the dataset, API, schedules, integrations, run monitoring, and Blogger-ready HTML output.
+**TN India Job Collector** collects recent job listings from employer career feeds on Greenhouse and SmartRecruiters, plus LinkedIn and Naukri when enabled. Figma and Anthropic Greenhouse boards are configured by default. It keeps records with a reliable posting timestamp from the previous 24 hours, removes likely duplicates, and places Tamil Nadu roles first. Run it on the [Apify platform](https://apify.com/) to access the dataset, API, schedules, integrations, run monitoring, and Blogger-ready HTML output.
 
 The LinkedIn and Naukri integrations use the community Actors `curious_coder/linkedin-jobs-scraper` and `muhammetakkurtt/naukri-job-scraper`. Each enabled portal starts one child run focused on Chennai, Tamil Nadu. These are paid per-result services; review their current Store pricing and test with small limits before scheduling regular runs.
 
@@ -16,7 +16,7 @@ Results depend on the configured companies, the community Actors’ coverage and
 2. Leave LinkedIn and Naukri enabled for portal searches, or disable either source to avoid its Store Actor call.
 3. Optionally enter a role keyword. Leave it empty to search Chennai roles across the configured Software/IT and Data/AI job-title filters.
 4. Keep the external search cap at 10 for an initial cost test.
-5. Add Greenhouse board tokens or SmartRecruiters company identifiers if you also want employer-feed results.
+5. Greenhouse is preconfigured for Figma (`figma`) and Anthropic (`anthropic`). Add other Greenhouse board tokens or SmartRecruiters company identifiers if you want more employer-feed results.
 6. Start a run and inspect the dataset and logs. Only listings with a reliable timestamp in the last 24 hours are kept.
 7. After deploying the Actor, create a daily Apify Schedule for **20:00 Asia/Kolkata** if that is the desired delivery time.
 
@@ -30,7 +30,7 @@ Use the **Input** tab to configure:
 | `maxExternalJobsPerSearch` | Maximum results imported from each enabled portal, from 1 to 50. Each portal runs one search. Naukri requires a minimum child input of 50 jobs, but the collector imports only this configured limit. The default 10 is intended for cost-controlled testing. |
 | `maxExternalChargePerSearchUsd` | Maximum event charge passed to each paid child run. Naukri requires at least $0.10 per run; with both portals enabled the configured caps can total $0.20. |
 | `externalSearchKeyword` | Optional single role or keyword that replaces the default role query for LinkedIn and Naukri; it is also included in the final title filter. |
-| `greenhouseBoards` / `smartRecruitersCompanies` | Optional company boards or identifiers for employer feeds. |
+| `greenhouseBoards` / `smartRecruitersCompanies` | Greenhouse boards or SmartRecruiters identifiers for employer feeds. Greenhouse defaults to Figma and Anthropic. |
 | `targetLocations` | Location substrings used for filtering. The default targets Tamil Nadu and Chennai. |
 | `keywords` | Defaults to the agreed Software/IT and Data/AI role list. The terms are sent to both portal searches as a Boolean OR query and also filter final job titles. Edit or clear the list to change roles; search filtering improves relevance but does not guarantee lower child Actor charges. |
 | `maxJobsPerBoard` | Per-company cap for Greenhouse and SmartRecruiters. |
@@ -85,6 +85,7 @@ The result limit applies once per enabled portal and caps how many results the p
 - Set `externalSearchKeyword` to a role such as `software engineer` to override the multi-role query with a focused search on both portals.
 - The default `keywords` list is used in the portal searches and as a final title filter. This improves relevance but does not guarantee lower child Actor charges.
 - Portal searches target Chennai, Tamil Nadu. Greenhouse and SmartRecruiters results are limited by the configured target locations.
+- Figma and Anthropic may have no Tamil Nadu jobs or jobs posted in the previous 24 hours. An empty Greenhouse result can therefore be expected even when the board loads successfully.
 - LinkedIn's date filter and Naukri's one-day freshness filter are supplemented by a strict timestamp check. LinkedIn relative timestamps are interpreted relative to collection time; Naukri local timestamps are interpreted as India Standard Time.
 - Greenhouse does not always provide a true posting timestamp. Such records are excluded rather than using an update timestamp as a posting date.
 - The Actor prepares HTML but does not publish to Blogger. Publishing requires a separate integration and credentials.

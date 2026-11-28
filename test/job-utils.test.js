@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
     buildBooleanRoleQuery,
     deduplicateAndPrioritizeJobs,
+    getGreenhousePostedAt,
     isPostedWithinLast24Hours,
     normalizeLinkedInJob,
     normalizeNaukriJob,
@@ -29,6 +30,18 @@ describe('job normalization and selection', () => {
         expect(isPostedWithinLast24Hours('2026-11-06T11:59:59.999Z', now)).toBe(false);
         expect(isPostedWithinLast24Hours('2026-11-07T12:00:00.001Z', now)).toBe(false);
         expect(isPostedWithinLast24Hours('2026-11-07', now)).toBe(false);
+    });
+
+    it('reads Greenhouse first-published timestamps from the board API field', () => {
+        expect(getGreenhousePostedAt({ first_published: '2026-11-07T10:00:00.000Z' })).toBe(
+            '2026-11-07T10:00:00.000Z',
+        );
+        expect(getGreenhousePostedAt({ first_published_at: '2026-11-07T10:00:00.000Z' })).toBe(
+            '2026-11-07T10:00:00.000Z',
+        );
+        expect(getGreenhousePostedAt({ created_at: '2026-11-07T10:00:00.000Z' })).toBe(
+            '2026-11-07T10:00:00.000Z',
+        );
     });
 
     it('uses LinkedIn relative posting time when its exact timestamp is unavailable', () => {

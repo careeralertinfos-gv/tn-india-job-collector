@@ -3,6 +3,7 @@ import { log } from 'apify';
 import {
     buildBooleanRoleQuery,
     deduplicateAndPrioritizeJobs,
+    getGreenhousePostedAt,
     isPostedWithinLast24Hours,
     isTamilNaduLocation,
     normalizeLinkedInJob,
@@ -227,7 +228,7 @@ try {
                 continue;
             }
 
-            const postedAt = sourceJob.first_published_at ?? sourceJob.created_at ?? null;
+            const postedAt = getGreenhousePostedAt(sourceJob);
             if (!isPostedWithinLast24Hours(postedAt, collectionStartedAt)) {
                 if (!postedAt) {
                     jobsWithoutPostingDate += 1;
