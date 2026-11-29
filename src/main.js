@@ -512,6 +512,8 @@ try {
     const enableLinkedInJobs = input.enableLinkedInJobs !== false;
     const enableNaukriJobs = input.enableNaukriJobs !== false;
     const externalSearchKeyword = input.externalSearchKeyword?.trim() ?? '';
+    const linkedinCompanyIds = input.linkedinCompanyIds ?? [];
+    const naukriTopCompanies = input.naukriTopCompanies ?? [];
     const maxExternalJobsPerSearch = input.maxExternalJobsPerSearch ?? 10;
     const maxExternalChargePerSearchUsd = input.maxExternalChargePerSearchUsd ?? 0.1;
     const collectionStartedAt = Date.now();
@@ -854,6 +856,7 @@ try {
             datePosted: 'past24Hours',
             autoConvertToAiSearch: true,
             scrapeCompany: false,
+            ...(linkedinCompanyIds.length ? { companyIds: linkedinCompanyIds } : {}),
             limitPerSource: maxExternalJobsPerSearch,
             splitByLocation: false,
         };
@@ -873,6 +876,7 @@ try {
             freshness: '1',
             sortBy: 'date',
             cities: ['183'],
+            ...(naukriTopCompanies.length ? { topCompanies: naukriTopCompanies } : {}),
             fetchDetails: false,
         };
         externalSearches.push({

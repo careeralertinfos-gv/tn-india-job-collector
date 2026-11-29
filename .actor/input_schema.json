@@ -24,6 +24,22 @@
             "editor": "textfield",
             "default": ""
         },
+        "linkedinCompanyIds": {
+            "title": "LinkedIn company IDs",
+            "type": "array",
+            "description": "Optional numeric LinkedIn company IDs to pass to the LinkedIn Jobs Scraper, for example Cognizant's ID. Leave empty to search all companies.",
+            "editor": "stringList",
+            "default": [],
+            "prefill": []
+        },
+        "naukriTopCompanies": {
+            "title": "Naukri top company IDs",
+            "type": "array",
+            "description": "Optional Naukri Top Companies IDs (not company names). Cognizant is 4156. Leave empty to search all companies.",
+            "editor": "stringList",
+            "default": [],
+            "prefill": []
+        },
         "maxExternalJobsPerSearch": {
             "title": "Maximum external jobs per search",
             "type": "integer",
