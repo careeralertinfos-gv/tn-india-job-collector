@@ -4,6 +4,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import {
     extractCareerJobLinks,
     extractJsonLdJobPostings,
+    extractSuccessFactorsCsrfToken,
     hasPrecisePostingTimestamp,
     normalizeJsonLdJob,
     parseAtsCareerUrl,
@@ -313,16 +314,22 @@ async function collectSuccessFactorsSite({
         return [];
     }
 
-    const pageResponse = await fetchAtsResponse(siteUrl, 'successFactors');
+    const pageResponse = await fetchAtsResponse(siteUrl, 'successFactors', {
+        headers: {
+            accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+        },
+    });
     if (!pageResponse.ok) {
         log.warning(`Could not load ${company} SAP SuccessFactors career page: ${pageResponse.status} ${pageResponse.statusText}`);
         return [];
     }
 
     const html = await pageResponse.text();
-    const csrfToken = html.match(/\bvar\s+CSRFToken\s*=\s*["']([^"']+)["']/i)?.[1];
+    const csrfToken = extractSuccessFactorsCsrfToken(html, pageResponse.headers.get('x-csrf-token') ?? '');
     if (!csrfToken) {
-        log.warning(`${company}: SAP SuccessFactors career page did not provide a CSRF token for its public search endpoint.`);
+        log.warning(
+            `${company}: SAP SuccessFactors page did not expose a CSRF token (HTTP ${pageResponse.status}, content type ${pageResponse.headers.get('content-type') ?? 'unknown'}, ${html.length} characters).`,
+        );
         return [];
     }
 

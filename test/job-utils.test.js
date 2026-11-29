@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
     extractCareerJobLinks,
     extractJsonLdJobPostings,
+    extractSuccessFactorsCsrfToken,
     hasPrecisePostingTimestamp,
     normalizeJsonLdJob,
     parseAtsCareerUrl,
@@ -80,6 +81,14 @@ describe('job normalization and selection', () => {
         expect(hasPrecisePostingTimestamp('2026-11-28T10:00:00Z')).toBe(true);
         expect(hasPrecisePostingTimestamp('2026-11-28 10:00:00')).toBe(true);
         expect(hasPrecisePostingTimestamp('3/6/26')).toBe(false);
+    });
+
+    it('extracts SuccessFactors CSRF tokens from page markup and response headers', () => {
+        expect(extractSuccessFactorsCsrfToken('var CSRFToken = "page-token";')).toBe('page-token');
+        expect(extractSuccessFactorsCsrfToken('window.CSRFToken = \'window-token\';')).toBe('window-token');
+        expect(extractSuccessFactorsCsrfToken('<meta name="csrf-token" content="meta-token">')).toBe('meta-token');
+        expect(extractSuccessFactorsCsrfToken('no token in page', 'header-token')).toBe('header-token');
+        expect(extractSuccessFactorsCsrfToken('no token in page')).toBeNull();
     });
 
     it('builds a Boolean OR query from non-empty role keywords', () => {

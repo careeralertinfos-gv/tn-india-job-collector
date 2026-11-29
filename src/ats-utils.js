@@ -101,6 +101,24 @@ export function hasPrecisePostingTimestamp(value) {
         (typeof value === 'string' && /T\d{2}:\d{2}| \d{2}:\d{2}/.test(value));
 }
 
+export function extractSuccessFactorsCsrfToken(html, headerToken = '') {
+    if (headerToken.trim()) return headerToken.trim();
+
+    const patterns = [
+        /\b(?:var|let|const)\s+CSRFToken\s*=\s*["']([^"']+)["']/i,
+        /\bwindow\.CSRFToken\s*=\s*["']([^"']+)["']/i,
+        /["']x-csrf-token["']\s*:\s*["']([^"']+)["']/i,
+        /<meta\b[^>]*name\s*=\s*["']csrf-token["'][^>]*content\s*=\s*["']([^"']+)["']/i,
+    ];
+
+    for (const pattern of patterns) {
+        const token = html.match(pattern)?.[1];
+        if (token) return token;
+    }
+
+    return null;
+}
+
 function getStructuredLocation(jobLocation) {
     const locations = Array.isArray(jobLocation) ? jobLocation : [jobLocation];
     return locations
