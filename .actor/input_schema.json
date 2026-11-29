@@ -66,6 +66,27 @@
                 }
             ]
         },
+        "workdaySites": {
+            "title": "Workday career sites",
+            "type": "array",
+            "description": "Optional Workday company sites. Enter the public site URL; tenant and site can usually be inferred from it.",
+            "editor": "json",
+            "prefill": []
+        },
+        "successFactorsSites": {
+            "title": "SAP SuccessFactors career sites",
+            "type": "array",
+            "description": "Optional public SuccessFactors-hosted HTTPS career pages. Pages must expose JobPosting JSON-LD or link to job pages that do.",
+            "editor": "json",
+            "prefill": []
+        },
+        "taleoSites": {
+            "title": "Oracle Taleo career sites",
+            "type": "array",
+            "description": "Optional public Taleo-hosted HTTPS career pages. Pages must expose JobPosting JSON-LD or link to job pages that do.",
+            "editor": "json",
+            "prefill": []
+        },
         "smartRecruitersCompanies": {
             "title": "SmartRecruiters companies",
             "type": "array",
@@ -162,7 +183,7 @@
         "maxJobsPerBoard": {
             "title": "Maximum jobs per company",
             "type": "integer",
-            "description": "Limits recent jobs collected from each Greenhouse or SmartRecruiters company.",
+            "description": "Limits recent jobs collected from each configured employer site across supported ATS platforms.",
             "default": 25,
             "minimum": 1,
             "maximum": 100

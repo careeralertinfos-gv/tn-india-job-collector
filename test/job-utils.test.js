@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+    extractCareerJobLinks,
+    extractJsonLdJobPostings,
+    normalizeJsonLdJob,
+    parseAtsCareerUrl,
+    parseWorkdayPostedAt,
+    parseWorkdaySite,
+} from '../src/ats-utils.js';
+import {
     buildBooleanRoleQuery,
     deduplicateAndPrioritizeJobs,
     getGreenhousePostedAt,
@@ -12,6 +20,59 @@ import {
 } from '../src/job-utils.js';
 
 describe('job normalization and selection', () => {
+    it('derives Workday tenant and site from a public career-site URL', () => {
+        expect(parseWorkdaySite('https://example.wd5.myworkdayjobs.com/en-US/External')).toMatchObject({
+            origin: 'https://example.wd5.myworkdayjobs.com',
+            tenant: 'example',
+            site: 'External',
+        });
+        expect(parseWorkdaySite('https://example.wd5.myworkdayjobs.com/en-US/External', 'tenant-override', 'SiteOverride'))
+            .toMatchObject({ tenant: 'tenant-override', site: 'SiteOverride' });
+        expect(parseWorkdaySite('http://127.0.0.1/en-US/External')).toBeNull();
+    });
+
+    it('accepts only HTTPS careers URLs hosted on the expected ATS domains', () => {
+        expect(parseAtsCareerUrl('https://jobs.example.taleo.net/careersection/jobs', 'taleo')).not.toBeNull();
+        expect(parseAtsCareerUrl('https://example.com/careers', 'taleo')).toBeNull();
+        expect(parseAtsCareerUrl('http://example.successfactors.com/career', 'successFactors')).toBeNull();
+    });
+
+    it('extracts and normalizes JobPosting JSON-LD from public career pages', () => {
+        const html = `<script type="application/ld+json">${JSON.stringify({
+            '@context': 'https://schema.org',
+            '@type': 'JobPosting',
+            title: 'Data Engineer',
+            datePosted: '2026-11-28T10:00:00Z',
+            url: 'https://jobs.example.taleo.net/job/123',
+            identifier: { value: '123' },
+            hiringOrganization: { name: 'Example Co' },
+            jobLocation: { address: { addressLocality: 'Chennai', addressRegion: 'Tamil Nadu' } },
+        })}</script>`;
+        const { postings: [posting] } = extractJsonLdJobPostings(html);
+
+        expect(normalizeJsonLdJob(posting, 'https://jobs.example.taleo.net/job/123', 'Example', 'taleo', 'taleo'))
+            .toMatchObject({
+                job_key: 'taleo:123',
+                title: 'Data Engineer',
+                company: 'Example Co',
+                location: 'Chennai, Tamil Nadu',
+                posted_at: '2026-11-28T10:00:00Z',
+            });
+        expect(extractJsonLdJobPostings('<script type="application/ld+json">{bad json}</script>'))
+            .toMatchObject({ postings: [], malformedScripts: 1 });
+    });
+
+    it('extracts same-origin job links and interprets Workday relative posting dates', () => {
+        const site = new URL('https://example.wd5.myworkdayjobs.com/en-US/External');
+        expect(extractCareerJobLinks(
+            '<a href="/job/123">Software Engineer</a><a href="https://other.example/job/1">Other job</a>',
+            site,
+        )).toEqual(['https://example.wd5.myworkdayjobs.com/job/123']);
+        const now = Date.parse('2026-11-28T12:00:00Z');
+        expect(parseWorkdayPostedAt('Posted Today', now)).toBe('2026-11-28T12:00:00.000Z');
+        expect(parseWorkdayPostedAt('Posted 2 Days Ago', now)).toBe('2026-11-26T12:00:00.000Z');
+    });
+
     it('builds a Boolean OR query from non-empty role keywords', () => {
         expect(buildBooleanRoleQuery(['software engineer', '', 'data analyst'])).toBe(
             '"software engineer" OR "data analyst"',

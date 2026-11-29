@@ -1,5 +1,14 @@
 import { Actor } from 'apify';
 import { log } from 'apify';
+import { setTimeout as delay } from 'node:timers/promises';
+import {
+    extractCareerJobLinks,
+    extractJsonLdJobPostings,
+    normalizeJsonLdJob,
+    parseAtsCareerUrl,
+    parseWorkdayPostedAt,
+    parseWorkdaySite,
+} from './ats-utils.js';
 import {
     buildBooleanRoleQuery,
     deduplicateAndPrioritizeJobs,
@@ -128,6 +137,137 @@ function isRelevantJob(title, location, targetLocations, keywords, collectAllLoc
     return true;
 }
 
+function addAtsJobIfEligible(
+    job,
+    collectedJobs,
+    postedAt,
+    collectionStartedAt,
+    { targetLocations, keywords, collectAllLocations },
+) {
+    if (!isRelevantJob(job.title, job.location, targetLocations, keywords, collectAllLocations)) return false;
+    if (!isPostedWithinLast24Hours(postedAt, collectionStartedAt)) return false;
+    job.posted_at = postedAt;
+    job.source_updated_at = postedAt;
+    collectedJobs.push(job);
+    return true;
+}
+
+async function fetchAtsResponse(url, provider, options = {}) {
+    let currentUrl = parseAtsCareerUrl(String(url), provider);
+    if (!currentUrl) throw new Error(`Unsupported public ${provider} URL: ${url}`);
+
+    for (let redirectCount = 0; redirectCount <= 5; redirectCount += 1) {
+        const response = await fetch(currentUrl, { ...options, redirect: 'manual' });
+        if (response.status < 300 || response.status >= 400) return response;
+
+        const location = response.headers.get('location');
+        if (!location) return response;
+
+        const redirectUrl = new URL(location, currentUrl);
+        currentUrl = parseAtsCareerUrl(redirectUrl.href, provider);
+        if (!currentUrl) {
+            throw new Error(`${provider} career page redirected to an unsupported host.`);
+        }
+    }
+
+    throw new Error(`${provider} career page exceeded the redirect limit.`);
+}
+
+async function collectStructuredAtsSite({
+    provider,
+    sourceName,
+    company,
+    careerSiteUrl,
+    maxJobsPerBoard,
+    targetLocations,
+    keywords,
+    collectAllLocations,
+    collectionStartedAt,
+}) {
+    const siteUrl = parseAtsCareerUrl(careerSiteUrl, provider);
+    if (!siteUrl) {
+        log.warning(`${company}: invalid or unsupported ${provider} career URL; use the public ATS-hosted HTTPS URL.`);
+        return [];
+    }
+
+    const response = await fetchAtsResponse(siteUrl, provider);
+    if (!response.ok) {
+        log.warning(`Could not load ${company} ${provider} career page: ${response.status} ${response.statusText}`);
+        return [];
+    }
+
+    const html = await response.text();
+    const entries = new Map();
+    const listingData = extractJsonLdJobPostings(html);
+    if (listingData.malformedScripts) {
+        log.warning(`${company}: ignored ${listingData.malformedScripts} malformed JSON-LD script(s) on the ${provider} listing page.`);
+    }
+    for (const posting of listingData.postings) {
+        const pageUrl = new URL(posting.url ?? siteUrl.href, siteUrl).href;
+        entries.set(pageUrl, { posting, pageUrl });
+    }
+
+    const links = extractCareerJobLinks(html, siteUrl).slice(0, maxJobsPerBoard);
+    for (const link of links) {
+        if (entries.has(link)) continue;
+
+        await delay(200);
+        const jobResponse = await fetchAtsResponse(link, provider);
+        if (!jobResponse.ok) {
+            log.warning(`Could not load ${company} ${provider} job page: ${jobResponse.status} ${jobResponse.statusText}`);
+            continue;
+        }
+
+        const jobHtml = await jobResponse.text();
+        const jobData = extractJsonLdJobPostings(jobHtml);
+        if (jobData.malformedScripts) {
+            log.warning(`${company}: ignored ${jobData.malformedScripts} malformed JSON-LD script(s) on a ${provider} job page.`);
+        }
+        for (const posting of jobData.postings) {
+            const pageUrl = new URL(posting.url ?? link, link).href;
+            entries.set(pageUrl, { posting, pageUrl });
+        }
+    }
+
+    if (!entries.size) {
+        log.warning(
+            `${company}: no public JobPosting structured data or linked job details found on the ${provider} career page.`,
+        );
+        return [];
+    }
+
+    const collectedJobs = [];
+    let excludedByFilters = 0;
+    let missingDates = 0;
+
+    for (const { posting, pageUrl } of entries.values()) {
+        const job = normalizeJsonLdJob(posting, pageUrl, company, sourceName, provider);
+        if (!job.title) continue;
+
+        const postedAt = posting.datePosted ?? null;
+        if (!postedAt) {
+            missingDates += 1;
+            continue;
+        }
+        if (!addAtsJobIfEligible(
+            job,
+            collectedJobs,
+            postedAt,
+            collectionStartedAt,
+            { targetLocations, keywords, collectAllLocations },
+        )) {
+            excludedByFilters += 1;
+            continue;
+        }
+        if (collectedJobs.length >= maxJobsPerBoard) break;
+    }
+
+    log.info(
+        `${company}: ${provider} loaded ${entries.size} structured postings and collected ${collectedJobs.length} (excluded ${excludedByFilters} by date/location/title filters, ${missingDates} without a posting date).`,
+    );
+    return collectedJobs;
+}
+
 async function runStoreActor(actorId, actorInput, maxItems, maxTotalChargeUsd, searchLabel) {
     log.info(
         `Starting ${actorId} (${searchLabel}) with a maximum of ${maxItems} results and $${maxTotalChargeUsd.toFixed(2)} in event charges.`,
@@ -170,6 +310,9 @@ try {
     const input = (await Actor.getInput()) ?? {};
 
     const greenhouseBoards = input.greenhouseBoards ?? [];
+    const workdaySites = input.workdaySites ?? [];
+    const successFactorsSites = input.successFactorsSites ?? [];
+    const taleoSites = input.taleoSites ?? [];
     const smartRecruitersCompanies = input.smartRecruitersCompanies ?? [];
     const enableLinkedInJobs = input.enableLinkedInJobs !== false;
     const enableNaukriJobs = input.enableNaukriJobs !== false;
@@ -188,8 +331,16 @@ try {
     const maxJobsPerBoard = input.maxJobsPerBoard ?? 25;
     const collectAllLocations = input.collectAllLocations === true;
 
-    if (!greenhouseBoards.length && !smartRecruitersCompanies.length && !enableLinkedInJobs && !enableNaukriJobs) {
-        throw new Error('Enable LinkedIn or Naukri, or configure at least one Greenhouse board or SmartRecruiters company.');
+    if (
+        !greenhouseBoards.length &&
+        !workdaySites.length &&
+        !successFactorsSites.length &&
+        !taleoSites.length &&
+        !smartRecruitersCompanies.length &&
+        !enableLinkedInJobs &&
+        !enableNaukriJobs
+    ) {
+        throw new Error('Enable LinkedIn or Naukri, or configure at least one supported ATS company site.');
     }
 
     const collectedJobs = [];
@@ -390,6 +541,105 @@ try {
         }
     }
 
+    for (const site of workdaySites) {
+        const company = site.company?.trim() || site.tenant?.trim() || 'Workday company';
+        const parsedSite = parseWorkdaySite(site.siteUrl, site.tenant ?? '', site.site ?? '');
+        if (!parsedSite) {
+            log.warning(`${company}: invalid Workday site; enter its public site URL and optional tenant/site overrides.`);
+            continue;
+        }
+
+        let offset = 0;
+        let collectedForSite = 0;
+        let scannedForSite = 0;
+        const maxScannedPerSite = maxJobsPerBoard * 10;
+        while (collectedForSite < maxJobsPerBoard && scannedForSite < maxScannedPerSite) {
+            const pageLimit = Math.min(20, maxJobsPerBoard - collectedForSite);
+            await delay(200);
+            const response = await fetchAtsResponse(
+                `${parsedSite.origin}/wday/cxs/${encodeURIComponent(parsedSite.tenant)}/${encodeURIComponent(parsedSite.site)}/jobs`,
+                'workday',
+                {
+                    method: 'POST',
+                    headers: { 'content-type': 'application/json' },
+                    body: JSON.stringify({ appliedFacets: {}, limit: pageLimit, offset, searchText: '' }),
+                },
+            );
+
+            if (!response.ok) {
+                log.warning(`Could not load ${company} Workday postings: ${response.status} ${response.statusText}`);
+                break;
+            }
+
+            const data = await response.json();
+            const postings = Array.isArray(data.jobPostings) ? data.jobPostings : [];
+            log.info(`${company}: Workday loaded ${postings.length} postings at offset ${offset}.`);
+            if (!postings.length) break;
+            scannedForSite += postings.length;
+
+            for (const posting of postings) {
+                const title = cleanText(posting.title);
+                const location = cleanText(posting.locationsText ?? posting.location ?? '');
+                if (!isRelevantJob(title, location, targetLocations, keywords, collectAllLocations)) continue;
+
+                const postedAt = parseWorkdayPostedAt(posting.postedOn, collectionStartedAt);
+                if (!isPostedWithinLast24Hours(postedAt, collectionStartedAt)) continue;
+
+                const jobUrl = new URL(posting.externalPath ?? '', parsedSite.siteUrl).href;
+                collectedJobs.push({
+                    job_key: `workday:${parsedSite.tenant}:${posting.jobPostingId ?? posting.id ?? jobUrl}`,
+                    title,
+                    company,
+                    location,
+                    remote_status: /remote|hybrid/i.test(`${location} ${posting.title}`) ? 'Remote or hybrid' : 'Not specified',
+                    job_type: cleanText(posting.bulletFields?.find((field) => /full.time|part.time|contract/i.test(field)) ?? ''),
+                    experience_level: null,
+                    salary: null,
+                    department: cleanText(posting.bulletFields?.join(', ') ?? ''),
+                    description: cleanText(posting.jobDescription ?? ''),
+                    requirements: [],
+                    apply_url: jobUrl,
+                    source_url: jobUrl,
+                    source_name: `Workday - ${company}`,
+                    source_type: 'Direct employer',
+                    source_job_id: String(posting.jobPostingId ?? posting.id ?? ''),
+                    source_updated_at: postedAt,
+                    posted_at: postedAt,
+                    scraped_at: new Date().toISOString(),
+                });
+                collectedForSite += 1;
+                if (collectedForSite >= maxJobsPerBoard) break;
+            }
+
+            offset += postings.length;
+            if (postings.length < pageLimit || offset >= (data.total ?? Infinity)) break;
+        }
+        log.info(
+            `${company}: collected ${collectedForSite} Workday jobs from ${scannedForSite} scanned postings matching the configured filters.`,
+        );
+    }
+
+    for (const [provider, sites, sourceName] of [
+        ['successFactors', successFactorsSites, 'SAP SuccessFactors'],
+        ['taleo', taleoSites, 'Oracle Taleo'],
+    ]) {
+        for (const site of sites) {
+            const company = site.company?.trim() || sourceName;
+            const jobs = await collectStructuredAtsSite({
+                provider,
+                sourceName,
+                company,
+                careerSiteUrl: site.careerSiteUrl,
+                maxJobsPerBoard,
+                targetLocations,
+                keywords,
+                collectAllLocations,
+                collectionStartedAt,
+            });
+            collectedJobs.push(...jobs);
+        }
+    }
+
     const roleSearchQuery = externalSearchKeyword || buildBooleanRoleQuery(keywords);
     const externalSearches = [];
 
@@ -483,7 +733,7 @@ try {
             `Job filter summary: ${collectedJobs.length} collected; ${withoutRecentPostDate} outside the 24-hour window or missing a usable date; ${outsideTargetLocations} outside target locations; ${outsideRoleKeywords} outside role keywords; ${prioritizedJobs.length} unique jobs kept.`,
         );
     } else if (!collectedJobs.length) {
-        log.warning('No jobs were returned by the configured sources. Check the child Actor run logs and confirm each source is enabled.');
+        log.warning('No jobs matched the configured sources and filters. Check ATS inputs, source logs, location, title keywords, and posting dates.');
     }
     log.info(
         `Collected ${prioritizedJobs.length} unique jobs posted in the last 24 hours (${tamilNaduJobs} Tamil Nadu, ${prioritizedJobs.length - tamilNaduJobs} other India locations); Tamil Nadu jobs are listed first.`,

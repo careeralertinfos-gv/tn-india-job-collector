@@ -1,6 +1,6 @@
 ## What does TN India Job Collector do?
 
-**TN India Job Collector** collects recent job listings from employer career feeds on Greenhouse and SmartRecruiters, plus LinkedIn and Naukri when enabled. Figma and Anthropic Greenhouse boards are configured by default. It keeps records with a reliable posting timestamp from the previous 24 hours, removes likely duplicates, and places Tamil Nadu roles first. Run it on the [Apify platform](https://apify.com/) to access the dataset, API, schedules, integrations, run monitoring, and Blogger-ready HTML output.
+**TN India Job Collector** collects recent job listings from employer career feeds on Greenhouse, SmartRecruiters, Workday, SAP SuccessFactors, and Oracle Taleo, plus LinkedIn and Naukri when enabled. Figma and Anthropic Greenhouse boards are configured by default. It keeps records with a reliable posting timestamp from the previous 24 hours, removes likely duplicates, and places Tamil Nadu roles first. Run it on the [Apify platform](https://apify.com/) to access the dataset, API, schedules, integrations, run monitoring, and Blogger-ready HTML output.
 
 The LinkedIn and Naukri integrations use the community Actors `curious_coder/linkedin-jobs-scraper` and `muhammetakkurtt/naukri-job-scraper`. Each enabled portal starts one child run focused on Chennai, Tamil Nadu. These are paid per-result services; review their current Store pricing and test with small limits before scheduling regular runs.
 
@@ -16,7 +16,7 @@ Results depend on the configured companies, the community Actors’ coverage and
 2. Leave LinkedIn and Naukri enabled for portal searches, or disable either source to avoid its Store Actor call.
 3. Optionally enter a role keyword. Leave it empty to search Chennai roles across the configured Software/IT and Data/AI job-title filters.
 4. Keep the external search cap at 10 for an initial cost test.
-5. Greenhouse is preconfigured for Figma (`figma`) and Anthropic (`anthropic`). Add other Greenhouse board tokens or SmartRecruiters company identifiers if you want more employer-feed results.
+5. Greenhouse is preconfigured for Figma (`figma`) and Anthropic (`anthropic`). Add other employer career sites in the appropriate ATS input if you want more direct company-feed results.
 6. Start a run and inspect the dataset and logs. Only listings with a reliable timestamp in the last 24 hours are kept.
 7. After deploying the Actor, create a daily Apify Schedule for **20:00 Asia/Kolkata** if that is the desired delivery time.
 
@@ -31,9 +31,29 @@ Use the **Input** tab to configure:
 | `maxExternalChargePerSearchUsd` | Maximum event charge passed to each paid child run. Naukri requires at least $0.10 per run; with both portals enabled the configured caps can total $0.20. |
 | `externalSearchKeyword` | Optional single role or keyword that replaces the default role query for LinkedIn and Naukri; it is also included in the final title filter. |
 | `greenhouseBoards` / `smartRecruitersCompanies` | Greenhouse boards or SmartRecruiters identifiers for employer feeds. Greenhouse defaults to Figma and Anthropic. |
+| `workdaySites` | Workday site URLs, with optional company, tenant, and site overrides. Example: `[{"company":"Example","siteUrl":"https://example.wd5.myworkdayjobs.com/en-US/External"}]`. |
+| `successFactorsSites` / `taleoSites` | Public ATS-hosted career-page URLs and optional company names. These pages must expose JobPosting JSON-LD or link to detail pages that do. |
 | `targetLocations` | Location substrings used for filtering. The default targets Tamil Nadu and Chennai. |
 | `keywords` | Defaults to the agreed Software/IT and Data/AI role list. The terms are sent to both portal searches as a Boolean OR query and also filter final job titles. Edit or clear the list to change roles; search filtering improves relevance but does not guarantee lower child Actor charges. |
-| `maxJobsPerBoard` | Per-company cap for Greenhouse and SmartRecruiters. |
+| `maxJobsPerBoard` | Per-company result cap for configured employer ATS feeds. |
+
+Configure the ATS inputs as arrays of companies, for example:
+
+```json
+{
+  "workdaySites": [
+    { "company": "Example", "siteUrl": "https://example.wd5.myworkdayjobs.com/en-US/External" }
+  ],
+  "successFactorsSites": [
+    { "company": "Example", "careerSiteUrl": "https://careers.example.successfactors.com/career" }
+  ],
+  "taleoSites": [
+    { "company": "Example", "careerSiteUrl": "https://example.taleo.net/careersection/jobs" }
+  ]
+}
+```
+
+Workday tenant and site names are inferred from the URL unless overridden. Use the ATS-hosted domains (`myworkdayjobs.com`, `successfactors.com` / `successfactors.eu` / `jobs2web.com`, or `taleo.net` / `oraclecloud.com`); custom career domains are not accepted. SuccessFactors and Taleo extraction depends on the public listing/detail pages exposing schema.org `JobPosting` JSON-LD; inspect the run logs for unsupported or malformed pages. The new ATS adapters are subject to the same last-24-hours, location, and title filters as the other employer sources.
 
 Each enabled portal receives one search, reducing duplicate searches and child-run charges. LinkedIn receives the role query, Chennai location, and past-24-hours filter. Naukri uses manual search inputs (`keyword`, Chennai city ID `183`, one-day `freshness`, and date sort) without a `searchUrl`, so its native search filters are applied together. Enter `externalSearchKeyword` to replace the multi-role query with one term, or edit/clear `keywords` to change the role list. The collector also applies final Chennai/Tamil Nadu, role, and 24-hour date filters, then deduplicates overlapping postings before saving them.
 
@@ -77,7 +97,7 @@ If the LinkedIn source omits an application URL but includes a numeric LinkedIn 
 
 LinkedIn and Naukri are paid per-result Actors. At the listed starting rates checked during setup, 10 results from each portal would be approximately **$0.018** in result charges (10 LinkedIn results at $1.00/1,000 plus 10 Naukri results at $0.80/1,000). Actual charges can differ by Store pricing, discounts, results returned, and platform usage. Check both Actors’ current Pricing tabs before running them.
 
-The result limit applies once per enabled portal and caps how many results the parent imports; it is also passed as Apify's `maxItems` cap. Naukri rejects child input limits below 50, so the child may fetch more jobs than the parent imports. A per-child-run `maxTotalChargeUsd` limit is also sent to Apify. Naukri requires a minimum $0.10 event-charge cap per child run; with both portals enabled, the two configured caps can total up to $0.20 per parent run, excluding any platform usage charges. Actual pay-per-event costs depend on returned results and can be lower than the cap. Begin with 10 and inspect the completed runs and billing before increasing it or creating a daily schedule. Direct Greenhouse and SmartRecruiters API calls are separate from the community Actor result fees.
+The result limit applies once per enabled portal and caps how many results the parent imports; it is also passed as Apify's `maxItems` cap. Naukri rejects child input limits below 50, so the child may fetch more jobs than the parent imports. A per-child-run `maxTotalChargeUsd` limit is also sent to Apify. Naukri requires a minimum $0.10 event-charge cap per child run; with both portals enabled, the two configured caps can total up to $0.20 per parent run, excluding any platform usage charges. Actual pay-per-event costs depend on returned results and can be lower than the cap. Begin with 10 and inspect the completed runs and billing before increasing it or creating a daily schedule. Direct employer ATS feeds do not use the LinkedIn/Naukri child Actor event-charge caps; Apify compute and platform charges may still apply.
 
 ## Tips or Advanced options
 
@@ -86,6 +106,7 @@ The result limit applies once per enabled portal and caps how many results the p
 - The default `keywords` list is used in the portal searches and as a final title filter. This improves relevance but does not guarantee lower child Actor charges.
 - Portal searches target Chennai, Tamil Nadu. Greenhouse and SmartRecruiters results are limited by the configured target locations.
 - Figma and Anthropic may have no Tamil Nadu jobs or jobs posted in the previous 24 hours. An empty Greenhouse result can therefore be expected even when the board loads successfully.
+- Workday uses its public career-site search endpoint. SuccessFactors and Taleo sites are tenant-specific; the collector reads public JobPosting structured data from the configured listing page and linked job pages. Site layouts that do not expose this public data may not be supported.
 - LinkedIn's date filter and Naukri's one-day freshness filter are supplemented by a strict timestamp check. LinkedIn relative timestamps are interpreted relative to collection time; Naukri local timestamps are interpreted as India Standard Time.
 - Greenhouse does not always provide a true posting timestamp. Such records are excluded rather than using an update timestamp as a posting date.
 - The Actor prepares HTML but does not publish to Blogger. Publishing requires a separate integration and credentials.
