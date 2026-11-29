@@ -61,25 +61,9 @@
             "type": "array",
             "description": "Greenhouse company boards to collect jobs from. Figma and Anthropic are configured by default. Add board tokens as JSON.",
             "editor": "json",
-            "default": [
-                {
-                    "token": "figma",
-                    "company": "Figma"
-                },
-                {
-                    "token": "anthropic",
-                    "company": "Anthropic"
-                }
-            ],
+            "default": [            ],
             "prefill": [
-                {
-                    "token": "figma",
-                    "company": "Figma"
-                },
-                {
-                    "token": "anthropic",
-                    "company": "Anthropic"
-                }
+                
             ]
         },
         "workdaySites": {
@@ -131,70 +115,8 @@
             "type": "array",
             "description": "Default Software/IT and Data/AI roles are sent to both portal searches as an OR query and also filter final job titles. Edit or clear the list to change the roles. Search terms improve relevance but do not guarantee lower child Actor charges.",
             "editor": "stringList",
-            "default": [
-                "software engineer",
-                "software developer",
-                "backend developer",
-                "backend engineer",
-                "frontend developer",
-                "frontend engineer",
-                "full stack developer",
-                "full-stack developer",
-                "java developer",
-                "python developer",
-                ".net developer",
-                "mobile developer",
-                "android developer",
-                "ios developer",
-                "qa automation",
-                "devops",
-                "cloud engineer",
-                "it support",
-                "application support",
-                "data analyst",
-                "bi analyst",
-                "business intelligence",
-                "bi developer",
-                "data engineer",
-                "analytics engineer",
-                "data scientist",
-                "machine learning engineer",
-                "ai engineer",
-                "generative ai",
-                "mlops"
-            ],
-            "prefill": [
-                "software engineer",
-                "software developer",
-                "backend developer",
-                "backend engineer",
-                "frontend developer",
-                "frontend engineer",
-                "full stack developer",
-                "full-stack developer",
-                "java developer",
-                "python developer",
-                ".net developer",
-                "mobile developer",
-                "android developer",
-                "ios developer",
-                "qa automation",
-                "devops",
-                "cloud engineer",
-                "it support",
-                "application support",
-                "data analyst",
-                "bi analyst",
-                "business intelligence",
-                "bi developer",
-                "data engineer",
-                "analytics engineer",
-                "data scientist",
-                "machine learning engineer",
-                "ai engineer",
-                "generative ai",
-                "mlops"
-            ]
+            "default": [            ],
+            "prefill": []
         },
         "maxJobsPerBoard": {
             "title": "Maximum jobs per company",
