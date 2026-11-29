@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
     extractCareerJobLinks,
     extractJsonLdJobPostings,
+    hasPrecisePostingTimestamp,
     normalizeJsonLdJob,
     parseAtsCareerUrl,
     parseWorkdayPostedAt,
@@ -32,6 +33,8 @@ describe('job normalization and selection', () => {
     });
 
     it('accepts only HTTPS careers URLs hosted on the expected ATS domains', () => {
+        expect(parseAtsCareerUrl('https://careers.wipro.com/search/', 'successFactors')).not.toBeNull();
+        expect(parseAtsCareerUrl('https://careers.hcltech.com/go/India/9553955/', 'successFactors')).not.toBeNull();
         expect(parseAtsCareerUrl('https://jobs.example.taleo.net/careersection/jobs', 'taleo')).not.toBeNull();
         expect(parseAtsCareerUrl('https://example.com/careers', 'taleo')).toBeNull();
         expect(parseAtsCareerUrl('http://example.successfactors.com/career', 'successFactors')).toBeNull();
@@ -71,6 +74,12 @@ describe('job normalization and selection', () => {
         const now = Date.parse('2026-11-28T12:00:00Z');
         expect(parseWorkdayPostedAt('Posted Today', now)).toBe('2026-11-28T12:00:00.000Z');
         expect(parseWorkdayPostedAt('Posted 2 Days Ago', now)).toBe('2026-11-26T12:00:00.000Z');
+    });
+
+    it('requires an exact timestamp for strict 24-hour ATS filtering', () => {
+        expect(hasPrecisePostingTimestamp('2026-11-28T10:00:00Z')).toBe(true);
+        expect(hasPrecisePostingTimestamp('2026-11-28 10:00:00')).toBe(true);
+        expect(hasPrecisePostingTimestamp('3/6/26')).toBe(false);
     });
 
     it('builds a Boolean OR query from non-empty role keywords', () => {

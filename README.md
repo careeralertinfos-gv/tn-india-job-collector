@@ -32,7 +32,7 @@ Use the **Input** tab to configure:
 | `externalSearchKeyword` | Optional single role or keyword that replaces the default role query for LinkedIn and Naukri; it is also included in the final title filter. |
 | `greenhouseBoards` / `smartRecruitersCompanies` | Greenhouse boards or SmartRecruiters identifiers for employer feeds. Greenhouse defaults to Figma and Anthropic. |
 | `workdaySites` | Workday site URLs, with optional company, tenant, and site overrides. Example: `[{"company":"Example","siteUrl":"https://example.wd5.myworkdayjobs.com/en-US/External"}]`. |
-| `successFactorsSites` / `taleoSites` | Public ATS-hosted career-page URLs and optional company names. These pages must expose JobPosting JSON-LD or link to detail pages that do. |
+| `successFactorsSites` / `taleoSites` | Public ATS career-page URLs and optional company names. SuccessFactors uses its public recruiting search service; Taleo currently requires JobPosting JSON-LD on the page or linked job details. |
 | `targetLocations` | Location substrings used for filtering. The default targets Tamil Nadu and Chennai. |
 | `keywords` | Defaults to the agreed Software/IT and Data/AI role list. The terms are sent to both portal searches as a Boolean OR query and also filter final job titles. Edit or clear the list to change roles; search filtering improves relevance but does not guarantee lower child Actor charges. |
 | `maxJobsPerBoard` | Per-company result cap for configured employer ATS feeds. |
@@ -45,7 +45,8 @@ Configure the ATS inputs as arrays of companies, for example:
     { "company": "Example", "siteUrl": "https://example.wd5.myworkdayjobs.com/en-US/External" }
   ],
   "successFactorsSites": [
-    { "company": "Example", "careerSiteUrl": "https://careers.example.successfactors.com/career" }
+    { "company": "Wipro", "careerSiteUrl": "https://careers.wipro.com/search/?q=&locationsearch=Chennai&searchResultView=LIST" },
+    { "company": "HCLTech", "careerSiteUrl": "https://careers.hcltech.com/go/India/9553955/" }
   ],
   "taleoSites": [
     { "company": "Example", "careerSiteUrl": "https://example.taleo.net/careersection/jobs" }
@@ -53,7 +54,7 @@ Configure the ATS inputs as arrays of companies, for example:
 }
 ```
 
-Workday tenant and site names are inferred from the URL unless overridden. Use the ATS-hosted domains (`myworkdayjobs.com`, `successfactors.com` / `successfactors.eu` / `jobs2web.com`, or `taleo.net` / `oraclecloud.com`); custom career domains are not accepted. SuccessFactors and Taleo extraction depends on the public listing/detail pages exposing schema.org `JobPosting` JSON-LD; inspect the run logs for unsupported or malformed pages. The new ATS adapters are subject to the same last-24-hours, location, and title filters as the other employer sources.
+Workday tenant and site names are inferred from the URL unless overridden. SuccessFactors supports its public recruiting search service on common SuccessFactors domains and the Wipro/HCLTech career hosts. Taleo URLs must use `taleo.net` or `oraclecloud.com`, and Taleo extraction still depends on public listing/detail pages exposing schema.org `JobPosting` JSON-LD. SuccessFactors feeds may provide only date-level posting dates; these are reported but excluded from the strict 24-hour output because they do not establish an exact posting time. All new ATS adapters are subject to the configured location, title, and last-24-hours filters.
 
 Each enabled portal receives one search, reducing duplicate searches and child-run charges. LinkedIn receives the role query, Chennai location, and past-24-hours filter. Naukri uses manual search inputs (`keyword`, Chennai city ID `183`, one-day `freshness`, and date sort) without a `searchUrl`, so its native search filters are applied together. Enter `externalSearchKeyword` to replace the multi-role query with one term, or edit/clear `keywords` to change the role list. The collector also applies final Chennai/Tamil Nadu, role, and 24-hour date filters, then deduplicates overlapping postings before saving them.
 
@@ -106,7 +107,7 @@ The result limit applies once per enabled portal and caps how many results the p
 - The default `keywords` list is used in the portal searches and as a final title filter. This improves relevance but does not guarantee lower child Actor charges.
 - Portal searches target Chennai, Tamil Nadu. Greenhouse and SmartRecruiters results are limited by the configured target locations.
 - Figma and Anthropic may have no Tamil Nadu jobs or jobs posted in the previous 24 hours. An empty Greenhouse result can therefore be expected even when the board loads successfully.
-- Workday uses its public career-site search endpoint. SuccessFactors and Taleo sites are tenant-specific; the collector reads public JobPosting structured data from the configured listing page and linked job pages. Site layouts that do not expose this public data may not be supported.
+- Workday uses its public career-site search endpoint. SuccessFactors uses the public recruiting search service; its date-only posting dates are excluded by the strict 24-hour filter unless an exact timestamp is available. Taleo uses public JobPosting structured data from the configured listing page and linked job pages, so site layouts that do not expose this data may not be supported.
 - LinkedIn's date filter and Naukri's one-day freshness filter are supplemented by a strict timestamp check. LinkedIn relative timestamps are interpreted relative to collection time; Naukri local timestamps are interpreted as India Standard Time.
 - Greenhouse does not always provide a true posting timestamp. Such records are excluded rather than using an update timestamp as a posting date.
 - The Actor prepares HTML but does not publish to Blogger. Publishing requires a separate integration and credentials.

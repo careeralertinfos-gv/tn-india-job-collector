@@ -76,7 +76,7 @@
         "successFactorsSites": {
             "title": "SAP SuccessFactors career sites",
             "type": "array",
-            "description": "Optional public SuccessFactors-hosted HTTPS career pages. Pages must expose JobPosting JSON-LD or link to job pages that do.",
+            "description": "Optional public SuccessFactors company career URLs. SAP SuccessFactors sites use their public recruiting search service; add the URL shown in the browser.",
             "editor": "json",
             "prefill": []
         },

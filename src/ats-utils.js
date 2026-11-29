@@ -1,6 +1,12 @@
 const ATS_HOSTS = {
     workday: ['myworkdayjobs.com'],
-    successFactors: ['successfactors.com', 'successfactors.eu', 'jobs2web.com'],
+    successFactors: [
+        'successfactors.com',
+        'successfactors.eu',
+        'jobs2web.com',
+        'careers.wipro.com',
+        'careers.hcltech.com',
+    ],
     taleo: ['taleo.net', 'oraclecloud.com'],
 };
 
@@ -88,6 +94,11 @@ export function extractCareerJobLinks(html, baseUrl) {
     }
 
     return [...links];
+}
+
+export function hasPrecisePostingTimestamp(value) {
+    return (typeof value === 'number' && Number.isFinite(value)) ||
+        (typeof value === 'string' && /T\d{2}:\d{2}| \d{2}:\d{2}/.test(value));
 }
 
 function getStructuredLocation(jobLocation) {

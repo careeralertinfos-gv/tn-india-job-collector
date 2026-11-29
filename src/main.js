@@ -4,6 +4,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import {
     extractCareerJobLinks,
     extractJsonLdJobPostings,
+    hasPrecisePostingTimestamp,
     normalizeJsonLdJob,
     parseAtsCareerUrl,
     parseWorkdayPostedAt,
@@ -157,7 +158,28 @@ async function fetchAtsResponse(url, provider, options = {}) {
     if (!currentUrl) throw new Error(`Unsupported public ${provider} URL: ${url}`);
 
     for (let redirectCount = 0; redirectCount <= 5; redirectCount += 1) {
-        const response = await fetch(currentUrl, { ...options, redirect: 'manual' });
+        let response;
+        for (let retry = 0; retry <= 3; retry += 1) {
+            response = await fetch(currentUrl, { ...options, redirect: 'manual' });
+            if (response.status !== 429 || retry === 3) break;
+
+            const retryAfter = response.headers.get('retry-after');
+            const retryAfterSeconds = Number(retryAfter);
+            const retryAfterDate = Date.parse(retryAfter);
+            const retryAfterMs = Number.isFinite(retryAfterSeconds) && retryAfterSeconds >= 0
+                ? retryAfterSeconds * 1000
+                : Number.isFinite(retryAfterDate)
+                    ? Math.max(0, retryAfterDate - Date.now())
+                    : 0;
+            const backoffMs = Math.max(1000 * (2 ** retry), retryAfterMs);
+            if (backoffMs > 30_000) {
+                log.warning(`${provider} returned 429 and requested a retry delay over 30 seconds; stopping retries.`);
+                break;
+            }
+
+            log.warning(`${provider} returned 429; retrying after ${Math.ceil(backoffMs / 1000)} seconds (retry ${retry + 1}/3).`);
+            await delay(backoffMs);
+        }
         if (response.status < 300 || response.status >= 400) return response;
 
         const location = response.headers.get('location');
@@ -186,7 +208,15 @@ async function collectStructuredAtsSite({
 }) {
     const siteUrl = parseAtsCareerUrl(careerSiteUrl, provider);
     if (!siteUrl) {
-        log.warning(`${company}: invalid or unsupported ${provider} career URL; use the public ATS-hosted HTTPS URL.`);
+        let host = 'unparseable URL';
+        try {
+            host = new URL(careerSiteUrl).hostname;
+        } catch {
+            host = 'unparseable URL';
+        }
+        log.warning(
+            `${company}: unsupported ${provider} host "${host}"; use an HTTPS ATS-hosted URL (${provider === 'successFactors' ? 'successfactors.com, successfactors.eu, or jobs2web.com' : 'taleo.net or oraclecloud.com'}).`,
+        );
         return [];
     }
 
@@ -264,6 +294,164 @@ async function collectStructuredAtsSite({
 
     log.info(
         `${company}: ${provider} loaded ${entries.size} structured postings and collected ${collectedJobs.length} (excluded ${excludedByFilters} by date/location/title filters, ${missingDates} without a posting date).`,
+    );
+    return collectedJobs;
+}
+
+async function collectSuccessFactorsSite({
+    company,
+    careerSiteUrl,
+    maxJobsPerBoard,
+    targetLocations,
+    keywords,
+    collectAllLocations,
+    collectionStartedAt,
+}) {
+    const siteUrl = parseAtsCareerUrl(careerSiteUrl, 'successFactors');
+    if (!siteUrl) {
+        log.warning(`${company}: unsupported SAP SuccessFactors career URL; use the configured company career site.`);
+        return [];
+    }
+
+    const pageResponse = await fetchAtsResponse(siteUrl, 'successFactors');
+    if (!pageResponse.ok) {
+        log.warning(`Could not load ${company} SAP SuccessFactors career page: ${pageResponse.status} ${pageResponse.statusText}`);
+        return [];
+    }
+
+    const html = await pageResponse.text();
+    const csrfToken = html.match(/\bvar\s+CSRFToken\s*=\s*["']([^"']+)["']/i)?.[1];
+    if (!csrfToken) {
+        log.warning(`${company}: SAP SuccessFactors career page did not provide a CSRF token for its public search endpoint.`);
+        return [];
+    }
+
+    const cookies = typeof pageResponse.headers.getSetCookie === 'function'
+        ? pageResponse.headers.getSetCookie().map((cookie) => cookie.split(';', 1)[0]).filter(Boolean).join('; ')
+        : '';
+    const query = siteUrl.searchParams;
+    const locale = query.get('locale') ??
+        html.match(/\b(?:currentLocale|defaultLocale|locale)\s*:\s*["']([^"']+)["']/i)?.[1] ??
+        'en_US';
+    const apiUrl = new URL('/services/recruiting/v1/jobs', pageResponse.url || siteUrl);
+    const keywordsQuery = query.get('q') ?? '';
+    const locationQuery = query.get('locationsearch') ?? '';
+    const collectedJobs = [];
+    const maxScanned = maxJobsPerBoard * 10;
+    const pageSize = 10;
+    let pageNumber = 0;
+    let scanned = 0;
+    let totalJobs = null;
+    let excludedByLocation = 0;
+    let excludedByTitle = 0;
+    let excludedByDate = 0;
+    let missingDates = 0;
+
+    while (scanned < maxScanned && collectedJobs.length < maxJobsPerBoard) {
+        const searchResponse = await fetchAtsResponse(apiUrl, 'successFactors', {
+            method: 'POST',
+            headers: {
+                'content-type': 'application/json',
+                accept: 'application/json',
+                'x-csrf-token': csrfToken,
+                ...(cookies ? { cookie: cookies } : {}),
+                referer: pageResponse.url || siteUrl.href,
+            },
+            body: JSON.stringify({
+                keywords: keywordsQuery,
+                locale,
+                location: locationQuery,
+                pageNumber,
+                sortBy: 'recent',
+            }),
+        });
+
+        if (!searchResponse.ok) {
+            log.warning(
+                `Could not search ${company} SAP SuccessFactors postings: ${searchResponse.status} ${searchResponse.statusText}`,
+            );
+            break;
+        }
+
+        const result = await searchResponse.json();
+        const postings = Array.isArray(result.jobSearchResult) ? result.jobSearchResult : [];
+        totalJobs = Number.isFinite(result.totalJobs) ? result.totalJobs : totalJobs;
+        if (!postings.length) break;
+        log.info(`${company}: SAP SuccessFactors loaded ${postings.length} postings on page ${pageNumber + 1} of ${totalJobs ?? 'unknown'}.`);
+
+        for (const item of postings) {
+            const posting = item.response ?? {};
+            const title = cleanText(posting.unifiedStandardTitle ?? posting.jobTitle ?? '');
+            const locationValues = [
+                posting.jobLocationShort,
+                posting.jobLocationState,
+                posting.jobLocationCountry,
+                posting.custprimecity,
+                posting.custCountryRegion,
+            ].flatMap((value) => Array.isArray(value) ? value : [value]).filter(Boolean);
+            const location = cleanText(locationValues.join(', '));
+
+            if (!collectAllLocations && !matchesAny(location, targetLocations)) {
+                excludedByLocation += 1;
+                continue;
+            }
+            if (keywords.length && !matchesAny(title, keywords)) {
+                excludedByTitle += 1;
+                continue;
+            }
+
+            const rawDate = posting.datePosted ?? posting.postedDate ?? posting.unifiedStandardStart ?? null;
+            if (!hasPrecisePostingTimestamp(rawDate)) {
+                missingDates += 1;
+                continue;
+            }
+            if (!isPostedWithinLast24Hours(rawDate, collectionStartedAt)) {
+                excludedByDate += 1;
+                continue;
+            }
+
+            const jobId = String(posting.id ?? '');
+            const detailTitle = posting.unifiedStandardTitle ?? posting.urlTitle ?? 'job';
+            const applyUrl = new URL(
+                `/job/${encodeURIComponent(detailTitle)}/${encodeURIComponent(jobId)}-${encodeURIComponent(locale)}`,
+                pageResponse.url || siteUrl,
+            ).href;
+            const departments = Array.isArray(posting.custRMKMappingPicklist)
+                ? posting.custRMKMappingPicklist.join(', ')
+                : posting.custRMKMappingPicklist ?? '';
+
+            collectedJobs.push({
+                job_key: `successFactors:${siteUrl.hostname}:${jobId}`,
+                title,
+                company,
+                location,
+                remote_status: /remote|hybrid/i.test(location) ? 'Remote or hybrid' : 'Not specified',
+                job_type: null,
+                experience_level: null,
+                salary: null,
+                department: cleanText(departments),
+                description: '',
+                requirements: [],
+                apply_url: applyUrl,
+                source_url: applyUrl,
+                source_name: `SAP SuccessFactors - ${company}`,
+                source_type: 'Direct employer',
+                source_job_id: jobId,
+                source_updated_at: rawDate,
+                posted_at: rawDate,
+                scraped_at: new Date().toISOString(),
+            });
+            if (collectedJobs.length >= maxJobsPerBoard) break;
+        }
+
+        scanned += postings.length;
+        pageNumber += 1;
+        if (scanned >= (totalJobs ?? Infinity)) break;
+        if (scanned < maxScanned && collectedJobs.length < maxJobsPerBoard) await delay(250);
+    }
+
+    log.info(
+        `${company}: SAP SuccessFactors scanned ${scanned} of ${totalJobs ?? 'unknown'} postings and collected ${collectedJobs.length} (excluded ${excludedByLocation} by location, ${excludedByTitle} by title, ${excludedByDate} outside 24 hours, ${missingDates} without a precise posting timestamp).`,
     );
     return collectedJobs;
 }
@@ -555,7 +743,7 @@ try {
         const maxScannedPerSite = maxJobsPerBoard * 10;
         while (collectedForSite < maxJobsPerBoard && scannedForSite < maxScannedPerSite) {
             const pageLimit = Math.min(20, maxJobsPerBoard - collectedForSite);
-            await delay(200);
+            await delay(1000);
             const response = await fetchAtsResponse(
                 `${parsedSite.origin}/wday/cxs/${encodeURIComponent(parsedSite.tenant)}/${encodeURIComponent(parsedSite.site)}/jobs`,
                 'workday',
@@ -619,25 +807,34 @@ try {
         );
     }
 
-    for (const [provider, sites, sourceName] of [
-        ['successFactors', successFactorsSites, 'SAP SuccessFactors'],
-        ['taleo', taleoSites, 'Oracle Taleo'],
-    ]) {
-        for (const site of sites) {
-            const company = site.company?.trim() || sourceName;
-            const jobs = await collectStructuredAtsSite({
-                provider,
-                sourceName,
-                company,
-                careerSiteUrl: site.careerSiteUrl,
-                maxJobsPerBoard,
-                targetLocations,
-                keywords,
-                collectAllLocations,
-                collectionStartedAt,
-            });
-            collectedJobs.push(...jobs);
-        }
+    for (const site of successFactorsSites) {
+        const company = site.company?.trim() || 'SAP SuccessFactors company';
+        const jobs = await collectSuccessFactorsSite({
+            company,
+            careerSiteUrl: site.careerSiteUrl,
+            maxJobsPerBoard,
+            targetLocations,
+            keywords,
+            collectAllLocations,
+            collectionStartedAt,
+        });
+        collectedJobs.push(...jobs);
+    }
+
+    for (const site of taleoSites) {
+        const company = site.company?.trim() || 'Oracle Taleo company';
+        const jobs = await collectStructuredAtsSite({
+            provider: 'taleo',
+            sourceName: 'Oracle Taleo',
+            company,
+            careerSiteUrl: site.careerSiteUrl,
+            maxJobsPerBoard,
+            targetLocations,
+            keywords,
+            collectAllLocations,
+            collectionStartedAt,
+        });
+        collectedJobs.push(...jobs);
     }
 
     const roleSearchQuery = externalSearchKeyword || buildBooleanRoleQuery(keywords);
