@@ -213,8 +213,12 @@ try {
 
         const data = await response.json();
         const jobs = Array.isArray(data.jobs) ? data.jobs : [];
+        log.info(`${company}: loaded ${jobs.length} Greenhouse postings.`);
         let collectedForBoard = 0;
         let jobsWithoutPostingDate = 0;
+        let jobsOutside24Hours = 0;
+        let jobsOutsideLocation = 0;
+        let jobsOutsideKeywords = 0;
 
         for (const sourceJob of jobs) {
             if (collectedForBoard >= maxJobsPerBoard) {
@@ -224,7 +228,13 @@ try {
             const title = cleanText(sourceJob.title);
             const location = cleanText(sourceJob.location?.name);
 
-            if (!isRelevantJob(title, location, targetLocations, keywords, collectAllLocations)) {
+            if (!collectAllLocations && !matchesAny(location, targetLocations)) {
+                jobsOutsideLocation += 1;
+                continue;
+            }
+
+            if (keywords.length && !matchesAny(title, keywords)) {
+                jobsOutsideKeywords += 1;
                 continue;
             }
 
@@ -232,6 +242,8 @@ try {
             if (!isPostedWithinLast24Hours(postedAt, collectionStartedAt)) {
                 if (!postedAt) {
                     jobsWithoutPostingDate += 1;
+                } else {
+                    jobsOutside24Hours += 1;
                 }
                 continue;
             }
@@ -267,6 +279,10 @@ try {
                 `Excluded ${jobsWithoutPostingDate} Greenhouse jobs from ${company} because the feed did not provide posting timestamps.`,
             );
         }
+
+        log.info(
+            `${company}: collected ${collectedForBoard} Greenhouse jobs (excluded ${jobsOutsideLocation} by location, ${jobsOutsideKeywords} by title keywords, ${jobsOutside24Hours} outside the last 24 hours, and ${jobsWithoutPostingDate} without a posting date).`,
+        );
     }
 
     for (const source of smartRecruitersCompanies) {
